@@ -76,10 +76,6 @@ tools = [
 
 tool_map = {t.name: t for t in tools}
 
-app = Server(
-    name="Google Analytics MCP Server",
-)
-
 mcp_tools = [adk_to_mcp_tool_type(tool) for tool in tools]
 
 
@@ -113,34 +109,32 @@ def sanitize_mcp_schema_properties(node: dict) -> None:
 # https://github.com/google/adk-python/issues/948
 for tool in mcp_tools:
     # Check if inputSchema is empty
-    if tool.inputSchema == {}:
-        tool.inputSchema = {"type": "object", "properties": {}}
+    if tool.input_schema == {}:
+        tool.input_schema = {"type": "object", "properties": {}}
     # Fix union type hints generating spurious "type": "null"
-    for prop in tool.inputSchema.get("properties", {}).values():
+    for prop in tool.input_schema.get("properties", {}).values():
         if "anyOf" in prop and prop.get("type") == "null":
             del prop["type"]
 
     # Ensure additionalProperties is compatible with all MCP clients
-    sanitize_mcp_schema_properties(tool.inputSchema)
+    sanitize_mcp_schema_properties(tool.input_schema)
 
     # Explicitly mark required fields for reporting tools to guide the LLM
     if tool.name == "run_report":
-        tool.inputSchema["required"] = [
+        tool.input_schema["required"] = [
             "property_id",
             "date_ranges",
             "dimensions",
             "metrics",
         ]
     elif tool.name == "run_realtime_report":
-        tool.inputSchema["required"] = ["property_id", "dimensions", "metrics"]
+        tool.input_schema["required"] = ["property_id", "dimensions", "metrics"]
 
 
-@app.list_tools()
 async def list_tools() -> list[mcp_types.Tool]:
     return mcp_tools
 
 
-@app.call_tool()
 async def call_mcp_tool(name: str, arguments: dict) -> list[mcp_types.Content]:
     if name in tool_map:
         tool = tool_map[name]
@@ -169,3 +163,30 @@ async def call_mcp_tool(name: str, arguments: dict) -> list[mcp_types.Content]:
         {"error": f"Tool '{name}' not implemented by this server."}
     )
     return [mcp_types.TextContent(type="text", text=error_text)]
+
+
+# --- MCP server -------------------------------------------------------------
+# mcp 2.x removed the @app.list_tools() / @app.call_tool() decorators: handlers
+# are now explicit constructor callbacks, and every handler takes a
+# ServerRequestContext plus typed params and returns a typed Result. These two
+# adapters do only that translation, so list_tools/call_mcp_tool above keep
+# their original signatures.
+#
+# The Server(...) call therefore has to come AFTER the handlers, which is why it
+# moved down here from just below `tool_map`.
+
+
+async def _on_list_tools(ctx, params) -> mcp_types.ListToolsResult:
+    return mcp_types.ListToolsResult(tools=await list_tools())
+
+
+async def _on_call_tool(ctx, params) -> mcp_types.CallToolResult:
+    content = await call_mcp_tool(params.name, params.arguments or {})
+    return mcp_types.CallToolResult(content=list(content))
+
+
+app = Server(
+    name="Google Analytics MCP Server",
+    on_list_tools=_on_list_tools,
+    on_call_tool=_on_call_tool,
+)
