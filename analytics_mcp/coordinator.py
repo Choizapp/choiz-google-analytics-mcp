@@ -135,7 +135,7 @@ async def list_tools() -> list[mcp_types.Tool]:
     return mcp_tools
 
 
-async def call_mcp_tool(name: str, arguments: dict) -> list[mcp_types.Content]:
+async def call_mcp_tool(name: str, arguments: dict) -> list[mcp_types.ContentBlock]:
     if name in tool_map:
         tool = tool_map[name]
         try:
@@ -145,7 +145,7 @@ async def call_mcp_tool(name: str, arguments: dict) -> list[mcp_types.Content]:
             )
             # Serialize the ADK tool response to JSON for MCP response
             response_text = json.dumps(adk_tool_response, indent=2)
-            # MCP expects a list of mcp_types.Content parts
+            # MCP expects a list of mcp_types.ContentBlock parts
             return [mcp_types.TextContent(type="text", text=response_text)]
 
         except Exception as e:
